@@ -1,0 +1,99 @@
+# -*- coding: utf-8 -*-
+"""
+d6_die.FCMacro
+Standard 16mm six-sided die — recessed pips, rounded edges.
+
+Run via FreeCAD:  Tools > Macros > d6_die > Execute
+Output:           ~/Desktop/d6.stl
+"""
+
+import FreeCAD as App
+import Part
+import os
+
+# ── Parameters ────────────────────────────────────────────────────────────────
+SIZE   = 16.0   # side length mm
+FILLET = 1.5    # edge/corner rounding radius mm
+PIP_R  = 1.2    # pip sphere radius mm
+PIP_IN = 0.5    # sphere center depth below surface mm (controls recess shape)
+S      = 4.2    # pip offset from face center mm
+
+c = SIZE / 2    # 8.0 — die center on each axis
+i = PIP_IN
+
+# ── Pip world positions ───────────────────────────────────────────────────────
+# Opposite faces sum to 7:  1↔6  2↔5  3↔4
+# Die occupies [0, SIZE] on each axis.
+# Sphere center placed PIP_IN mm inside the face so the recess is concave.
+#
+#   1 = top    (z = SIZE)     6 = bottom (z = 0)
+#   2 = front  (y = SIZE)     5 = back   (y = 0)
+#   3 = right  (x = SIZE)     4 = left   (x = 0)
+
+pips = []
+
+# 1 — top: single centre pip
+pips += [(c, c, SIZE - i)]
+
+# 6 — bottom: 2 columns × 3 rows
+for row in (-S, 0.0, S):
+    for col in (-S, S):
+        pips.append((c + col, c + row, i))
+
+# 2 — front: diagonal pair
+pips += [
+    (c - S, SIZE - i, c + S),
+    (c + S, SIZE - i, c - S),
+]
+
+# 5 — back: quincunx (4 corners + centre)
+pips += [
+    (c - S, i, c + S), (c + S, i, c + S),
+    (c,     i, c),
+    (c - S, i, c - S), (c + S, i, c - S),
+]
+
+# 3 — right: diagonal triple
+pips += [
+    (SIZE - i, c - S, c + S),
+    (SIZE - i, c,     c),
+    (SIZE - i, c + S, c - S),
+]
+
+# 4 — left: 4 corners
+pips += [
+    (i, c - S, c + S), (i, c + S, c + S),
+    (i, c - S, c - S), (i, c + S, c - S),
+]
+
+# ── Build geometry ────────────────────────────────────────────────────────────
+App.Console.PrintMessage("Building die body...\n")
+
+box = Part.makeBox(SIZE, SIZE, SIZE)
+
+try:
+    body = box.makeFillet(FILLET, box.Edges)
+except Exception as e:
+    App.Console.PrintWarning(f"Fillet r={FILLET} failed ({e}), retrying at r=1.0\n")
+    body = box.makeFillet(1.0, box.Edges)
+
+App.Console.PrintMessage(f"Subtracting {len(pips)} pips...\n")
+for (px, py, pz) in pips:
+    sphere = Part.makeSphere(PIP_R, App.Vector(px, py, pz))
+    body = body.cut(sphere)
+
+# ── Add to document ───────────────────────────────────────────────────────────
+doc = App.activeDocument()
+if doc is None:
+    doc = App.newDocument("d6")
+
+obj = doc.addObject("Part::Feature", "d6_die")
+obj.Shape = body
+doc.recompute()
+
+# ── Export STL ────────────────────────────────────────────────────────────────
+stl_path = os.path.expanduser("~/Desktop/d6.stl")
+obj.Shape.exportStl(stl_path)
+
+App.Console.PrintMessage(f"Done — exported to {stl_path}\n")
+print(f"d6 die written to {stl_path}")
